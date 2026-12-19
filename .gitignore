@@ -1,0 +1,12 @@
+__pycache__/
+*.py[cod]
+.venv/
+.env*
+.codex/
+.codex-local/
+AGENTS.md
+*.sqlite*
+*.json
+*.jsonl
+*.zip
+*.log
