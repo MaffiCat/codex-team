@@ -32,7 +32,8 @@ def cli_command(codex: Path, flags: list[str], home: Path):
                 not arg or any(c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.=[]" for c in arg)
                 for arg in flags):
             raise ValueError("Недопустимый путь или аргумент Codex")
-        cmd = Path(env["SystemRoot"]) / "System32" / "cmd.exe"
+        # Windows os.environ is case-insensitive, its plain dict copy isn't.
+        cmd = Path(os.environ["SystemRoot"]) / "System32" / "cmd.exe"
         env["CODEX_TEAM_REGISTRY_CMD"] = str(codex)
         command = f'"{cmd}" /d /v:off /s /c ""%CODEX_TEAM_REGISTRY_CMD%" {" ".join(flags)}"'
         return command, {"env": env, "executable": str(cmd)}

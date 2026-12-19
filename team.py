@@ -313,6 +313,10 @@ def main():
 
 
 if __name__ == "__main__":
+    if os.name == "nt":
+        for stream in (sys.stdout, sys.stderr):
+            if stream is not None and not stream.isatty():
+                stream.reconfigure(encoding="utf-8")
     try:
         sys.exit(main())
     except (EOFError, KeyboardInterrupt):

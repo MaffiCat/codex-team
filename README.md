@@ -109,6 +109,6 @@ py -3 -I -B "$CodexDir\codex-team\team.py" menu
 python3 -B -m unittest discover -s tests -v
 ```
 
-В Windows вместо `python3` используйте `py -3`. Тесты работают на временных файлах и подставном сервере. Они не требуют подписки. В [шаблоне GitHub Actions](ci/tests.yml) предусмотрены проверки Ubuntu и Windows с Python 3.11 и 3.13. Для включения в своей копии репозитория поместите файл в .github/workflows/test.yml.
+В Windows вместо `python3` используйте `py -3`. Тесты работают на временных файлах и подставном сервере. Они не требуют подписки. [GitHub Actions](https://github.com/MaffiCat/codex-team/actions) запускает проверки на Ubuntu и Windows с Python 3.11 и 3.13.
 
 [Лицензия MIT](LICENSE)
