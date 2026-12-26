@@ -48,11 +48,11 @@ def _units(home: Path) -> dict[str, str]:
     return {
         _SERVICE: (
             f"{owner}[Unit]\nDescription={_LABEL}\n\n"
-            f"[Service]\nType=oneshot\nExecStart={executable} -I -B {script} sync\n"
+            f"[Service]\nType=oneshot\nExecStart={executable} -I -B {script} background\n"
         ),
         _TIMER: (
             f"{owner}[Unit]\nDescription={_LABEL}\n\n"
-            f"[Timer]\nOnActiveSec=1s\nOnUnitActiveSec=5min\nAccuracySec=1s\nUnit={_SERVICE}\n\n"
+            f"[Timer]\nOnActiveSec=1s\nOnUnitInactiveSec=15s\nAccuracySec=1s\nUnit={_SERVICE}\n\n"
             "[Install]\nWantedBy=timers.target\n"
         ),
     }

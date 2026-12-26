@@ -22,6 +22,7 @@ import tomllib
 SOURCE = Path(__file__).resolve().parent
 sys.path.insert(0, str(SOURCE))
 import autostart
+import recovery
 import registry
 import setup_team
 
@@ -246,20 +247,63 @@ def menu(home):
             return resume(home, snapshot, chats[int(selected)-1]["id"])
 
 
+def background(home):
+    root = data(home)
+    opts = settings(home)
+    try:
+        if opts.get("version") == 2 and not opts["index_only"] and recovery.status(home)["enabled"]:
+            setup_team.check_recovery_conflict()
+            recovery.tick(home, opts["codex"])
+    finally:
+        index = root / "index.json"
+        if not index.is_file() or time.time() - index.stat().st_mtime >= 300:
+            sync(home)
+
+
 def watch(home):
     if os.name != "nt":
         raise RuntimeError("В Linux запуском управляет таймер systemd.")
     with lock(data(home)/"watch.lock"):
         while autostart.enabled(home):
             try:
-                sync(home)
+                background(home)
             except (OSError, ValueError, RuntimeError):
                 if (data(home)/"installation.json").is_file():
                     save(data(home)/"last-error.json", {"time": int(time.time())})
-            for _ in range(60):
+            for _ in range(3):
                 time.sleep(5)
                 if not autostart.enabled(home):
                     return
+
+
+def recovery_command(home, opts, args):
+    if opts.get("version") != 2 or opts["index_only"]:
+        raise RuntimeError("Для восстановления требуется полная установка текущей версии.")
+    if args.mode == "status":
+        state = recovery.status(home)
+        print("Автоматическое продолжение", "включено" if state["enabled"] else "выключено")
+        print("Последняя проверка", state["last_status"])
+        for thread_id, row in state["threads"].items():
+            print(thread_id, row["status"], datetime.fromtimestamp(row["completed"]))
+        if state["enabled"]:
+            setup_team.check_recovery_conflict()
+            if not autostart.enabled(home):
+                raise RuntimeError("Автозапуск выключен. Проверьте autostart on.")
+        return
+    if args.mode == "on":
+        setup_team.enable_recovery(home, opts)
+        print("Автоматическое продолжение включено для будущих остановок по квоте.")
+        return
+    if args.mode == "off":
+        confirmed = setup_team.disable_recovery(home, opts)
+        print("Автоматическое продолжение выключено.")
+    else:
+        confirmed = recovery.cancel(home, opts["codex"], args.thread_id)
+        if confirmed:
+            print("Восстановление для указанного чата отменено.")
+    if not confirmed:
+        print("Отзыв сообщения не подтверждён. Проверьте чат и очередь в Desktop.")
+        return 1
 
 
 def main():
@@ -270,9 +314,17 @@ def main():
     install.add_argument("--no-autostart", action="store_true", help="установить без автозапуска")
     install.add_argument("--index-only", action="store_true", help="только учёт чатов и папок")
     install.add_argument("--inherit-model", action="store_true", help="наследовать модель и уровень родителя")
+    install.add_argument("--coordinator-low", action="store_true", help="выбрать Astra low при поддержке каталога")
+    install.add_argument("--recovery", action="store_true", help="включить продолжение после лимита в Codex Desktop")
     commands.add_parser("sync", help="обновить список сейчас")
     commands.add_parser("menu", help="выбрать папку или продолжить чат")
     commands.add_parser("watch", help="фоновый процесс Windows")
+    commands.add_parser("background", help="один фоновый проход")
+    recovery_parser = commands.add_parser("recovery", help="продолжение после лимита в Codex Desktop")
+    recovery_modes = recovery_parser.add_subparsers(dest="mode", required=True)
+    for mode in ("status", "on", "off"):
+        recovery_modes.add_parser(mode)
+    recovery_modes.add_parser("cancel").add_argument("thread_id")
     commands.add_parser("status", help="показать состояние")
     commands.add_parser("uninstall", help="отключить и убрать настройки, сохранив память")
     commands.add_parser("chats", help="показать чаты").add_argument("--project", type=Path)
@@ -286,16 +338,30 @@ def main():
     opts = settings(home)
     if action == "uninstall":
         return setup_team.uninstall(sys.modules[__name__], home)
+    if action == "recovery":
+        return recovery_command(home, opts, args)
     if action == "autostart":
+        if args.mode == "off" and not setup_team.disable_recovery(home, opts):
+            setup_team.startup(home, False)
+            print("Автозапуск выключен. Отзыв сообщения не подтверждён. Проверьте очередь в Desktop.")
+            return 1
+        if args.mode == "on" and opts.get("version") == 1:
+            raise RuntimeError("Для версии 1 используйте установленный team.py или переустановите программу.")
         return setup_team.startup(home, args.mode == "on")
     if action == "sync":
         sync(home)
     elif action == "watch":
         watch(home)
+    elif action == "background":
+        background(home)
     elif action == "status":
         print("Профиль Codex", home)
         print("Режим", "только список" if opts["index_only"] else "профили и список")
         print("Автозапуск", "включён" if autostart.enabled(home) else "выключен")
+        if opts.get("version") == 2 and not opts["index_only"]:
+            recovery_command(home, opts, argparse.Namespace(mode="status"))
+            cfg = config(home)
+            print("Координатор", cfg.get("model", "по умолчанию"), cfg.get("model_reasoning_effort", "по умолчанию"))
         snapshot = load_index(home)
         print("Последнее обновление", datetime.fromtimestamp(snapshot["updated"]))
         print("Рабочих папок", len(snapshot["projects"]), "Чатов", len(snapshot["threads"]))
@@ -303,7 +369,7 @@ def main():
             print("Ошибок подготовки памяти", snapshot["errors"])
         last = data(home)/"last-error.json"
         if last.is_file() and last.stat().st_mtime > (data(home)/"index.json").stat().st_mtime:
-            print("Последнее фоновое обновление Windows не удалось. Выполните sync.")
+            print("Последняя фоновая проверка Windows не удалась. Проверьте recovery status и sync.")
     elif action == "chats":
         display(load_index(home), args.project.resolve() if args.project else None)
     elif action == "resume":
